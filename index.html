@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>井字棋 Tic-Tac-Toe｜1142956 HW06</title>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--text:#0f172a;--line:#cbd5e1;--x:#2563eb;--o:#e11d48;--accent:#7c3aed;--shadow:0 10px 30px rgba(0,0,0,.12)}
+[data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--line:#475569;--x:#60a5fa;--o:#fb7185;--accent:#a78bfa;--shadow:0 10px 30px rgba(0,0,0,.5)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:var(--bg);color:var(--text);font-family:"Microsoft JhengHei",system-ui,sans-serif;transition:background .3s,color .3s}
+.card{background:var(--card);border-radius:20px;padding:24px;width:min(94vw,420px);box-shadow:var(--shadow);text-align:center}
+h1{font-size:1.25rem;margin:0 0 4px}
+.sub{font-size:.85rem;opacity:.7;margin-bottom:12px}
+.score{display:flex;gap:8px;margin-bottom:12px}
+.score div{flex:1;background:var(--bg);border-radius:10px;padding:6px;font-size:.8rem}
+.score b{display:block;font-size:1.3rem}
+#status{height:28px;font-weight:bold;margin-bottom:8px}
+.dots::after{content:"";animation:dots 1s steps(4) infinite}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.wrap{position:relative;width:100%;aspect-ratio:1}
+#board{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:100%;height:100%}
+.cell{border:1px solid var(--line);background:transparent;cursor:pointer;position:relative;padding:0;transition:background .2s}
+.cell:not(.filled):not(.locked):hover{background:rgba(124,58,237,.1)}
+.cell:not(.filled):not(.locked):hover::after{content:"X";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:3rem;color:var(--x);opacity:.25}
+.cell.win{background:rgba(250,204,21,.3);animation:pulse .8s infinite alternate}
+@keyframes pulse{to{background:rgba(250,204,21,.6)}}
+.cell svg{width:70%;height:70%;position:absolute;left:15%;top:15%}
+.cell svg *{fill:none;stroke-width:12;stroke-linecap:round;stroke-dasharray:300;stroke-dashoffset:300;animation:draw .4s forwards}
+.cell .x{stroke:var(--x)}.cell .o{stroke:var(--o)}
+@keyframes draw{to{stroke-dashoffset:0}}
+#lineSvg{position:absolute;inset:0;pointer-events:none}
+#winLine{stroke:var(--accent);stroke-width:8;stroke-linecap:round;stroke-dasharray:400;stroke-dashoffset:400}
+#winLine.show{animation:draw .6s forwards}
+.shake{animation:shake .5s}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.btns{display:flex;gap:8px;margin-top:14px}
+button.b{flex:1;padding:10px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:.95rem;cursor:pointer}
+button.b:hover{filter:brightness(1.1)}
+button.b.g{background:var(--bg);color:var(--text)}
+.info{margin-top:10px;font-size:.78rem;opacity:.75;min-height:1.2em}
+#hist{margin-top:6px;font-size:.78rem;opacity:.75}
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <h1>井字棋 Tic-Tac-Toe｜1142956 HW06</h1>
+  <div class="sub">HW06-1142956-徐守正 ｜ 你是 X（先手），電腦是 O（後手・不敗）</div>
+  <div class="score">
+    <div>你贏<b id="sW">0</b></div>
+    <div>平手<b id="sD">0</b></div>
+    <div>電腦贏<b id="sL">0</b></div>
+  </div>
+  <div id="status">輪到你下棋（X）</div>
+  <div class="wrap">
+    <div id="board"></div>
+    <svg id="lineSvg" viewBox="0 0 300 300"><line id="winLine" x1="0" y1="0" x2="0" y2="0"/></svg>
+  </div>
+  <div class="info" id="info"></div>
+  <div id="hist"></div>
+  <div class="btns">
+    <button class="b" id="restart">重新開始 (R)</button>
+    <button class="b g" id="theme">🌙 / ☀️</button>
+    <button class="b g" id="sound">🔊</button>
+  </div>
+  <div class="sub" style="margin-top:10px">快捷鍵：數字 1~9 下棋，R 重新開始</div>
+</div>
+
+<script>
+const WINS=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let board,over,busy,hist,nodes,gameId=0,soundOn=true;
+const $=id=>document.getElementById(id);
+const boardEl=$("board");
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let stats={w:0,d:0,l:0};
+try{const s=JSON.parse(localStorage.getItem("ttt_1142956"));if(s)stats=s}catch(e){}
+function saveStats(){try{localStorage.setItem("ttt_1142956",JSON.stringify(stats))}catch(e){}
+  $("sW").textContent=stats.w;$("sD").textContent=stats.d;$("sL").textContent=stats.l}
+
+// 音效
+let ac;
+function beep(f,d=.12,t="sine"){if(!soundOn)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();
+  const o=ac.createOscillator(),g=ac.createGain();o.type=t;o.frequency.value=f;g.gain.value=.08;
+  o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
+
+// 勝負判斷
+function result(b){
+  for(const l of WINS){const[a,c,d]=l;if(b[a]&&b[a]===b[c]&&b[a]===b[d])return{p:b[a],line:l}}
+  return b.every(Boolean)?{p:"draw"}:null}
+
+// AI：Minimax + Alpha-Beta 剪枝（電腦 O 為最大化方，保證不敗）
+function minimax(b,isO,depth,alpha,beta){
+  nodes++;
+  const r=result(b);
+  if(r){if(r.p==="O")return 10-depth;if(r.p==="X")return depth-10;return 0}
+  if(isO){let best=-99;
+    for(let i=0;i<9;i++)if(!b[i]){b[i]="O";best=Math.max(best,minimax(b,false,depth+1,alpha,beta));b[i]=null;
+      alpha=Math.max(alpha,best);if(beta<=alpha)break}
+    return best}
+  let best=99;
+  for(let i=0;i<9;i++)if(!b[i]){b[i]="X";best=Math.min(best,minimax(b,true,depth+1,alpha,beta));b[i]=null;
+    beta=Math.min(beta,best);if(beta<=alpha)break}
+  return best}
+function bestMove(){
+  nodes=0;let best=-99,moves=[];
+  for(let i=0;i<9;i++)if(!board[i]){board[i]="O";const s=minimax(board,false,1,-99,99);board[i]=null;
+    if(s>best){best=s;moves=[i]}else if(s===best)moves.push(i)}
+  return moves[Math.floor(Math.random()*moves.length)] // 同分最佳步隨機挑選，仍然不敗
+}
+
+// 畫面
+function mark(i,p){
+  const c=boardEl.children[i];c.classList.add("filled");
+  c.innerHTML=p==="X"
+    ?'<svg viewBox="0 0 100 100"><path class="x" d="M15 15L85 85"/><path class="x" d="M85 15L15 85" style="animation-delay:.15s"/></svg>'
+    :'<svg viewBox="0 0 100 100"><circle class="o" cx="50" cy="50" r="35"/></svg>'}
+function lock(v){[...boardEl.children].forEach(c=>c.classList.toggle("locked",v))}
+function addHist(p,i){hist.push(p+"→"+(i+1));$("hist").textContent="步驟紀錄："+hist.join("　")}
+
+function init(){
+  gameId++;
+  board=Array(9).fill(null);over=false;busy=false;hist=[];
+  boardEl.innerHTML="";
+  for(let i=0;i<9;i++){const b=document.createElement("button");b.className="cell";b.setAttribute("aria-label","格子"+(i+1));
+    b.onclick=()=>play(i);boardEl.appendChild(b)}
+  const wl=$("winLine");wl.classList.remove("show");wl.setAttribute("x2",0);wl.setAttribute("y2",0);
+  $("card").classList.remove("shake");
+  $("status").textContent="輪到你下棋（X）";
+  $("info").textContent="";$("hist").textContent="";
+  saveStats()}
+
+function finish(r){
+  over=true;busy=false;lock(true);
+  if(r.line){
+    r.line.forEach(i=>boardEl.children[i].classList.add("win"));
+    const pt=i=>[(i%3)*100+50,Math.floor(i/3)*100+50];
+    const a=pt(r.line[0]),b=pt(r.line[2]);
+    const wl=$("winLine");wl.setAttribute("x1",a[0]);wl.setAttribute("y1",a[1]);wl.setAttribute("x2",b[0]);wl.setAttribute("y2",b[1]);
+    void wl.getBoundingClientRect();wl.classList.add("show")}
+  if(r.p==="O"){stats.l++;$("status").textContent="電腦獲勝！再挑戰看看吧";beep(180,.4,"sawtooth")}
+  else if(r.p==="X"){stats.w++;$("status").textContent="你贏了！";beep(900,.4)}
+  else{stats.d++;$("status").textContent="平手！你已經做到最好了";$("card").classList.add("shake");beep(440,.3)}
+  saveStats()}
+
+async function play(i){
+  if(over||busy||board[i])return;
+  const my=gameId;
+  board[i]="X";mark(i,"X");addHist("X",i);beep(660);
+  let r=result(board);if(r)return finish(r);
+  busy=true;lock(true);
+  $("status").innerHTML='電腦思考中<span class="dots"></span>';
+  await sleep(650);
+  if(my!==gameId)return; // 思考中按了重新開始
+  const m=bestMove();
+  board[m]="O";mark(m,"O");addHist("O",m);beep(330);
+  $("info").textContent="電腦評估了 "+nodes+" 種盤面（Minimax＋Alpha-Beta 剪枝）";
+  r=result(board);if(r)return finish(r);
+  busy=false;lock(false);$("status").textContent="輪到你下棋（X）"}
+
+$("restart").onclick=init;
+$("theme").onclick=()=>{const d=document.documentElement;d.dataset.theme=d.dataset.theme==="dark"?"":"dark"};
+$("sound").onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?"🔊":"🔇"};
+document.addEventListener("keydown",e=>{
+  if(e.key>="1"&&e.key<="9")play(+e.key-1);
+  else if(e.key==="r"||e.key==="R")init()});
+init();
+</script>
+</body>
+</html>
